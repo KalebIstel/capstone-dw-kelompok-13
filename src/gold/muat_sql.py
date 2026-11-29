@@ -173,11 +173,47 @@ def muat_semua_ke_sql(
     return ringkasan
 
 
+def bandingkan_sql_dan_parquet(db_path: Path = DUCKDB_FILE) -> list[dict]:
+    """Bandingkan jumlah baris tiap tabel DuckDB secara langsung terhadap berkas Parquet sumber."""
+    if not db_path.exists():
+        raise FileNotFoundError(f"Berkas DuckDB tidak ditemukan: {db_path}")
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    hasil: list[dict] = []
+    try:
+        for nama_tabel, spec in SPESIFIKASI_TABEL.items():
+            baris_sql = int(con.execute(f"SELECT COUNT(*) FROM {nama_tabel};").fetchone()[0])
+            jalur_pq: Path = spec["parquet"]
+            baris_parquet = int(len(pd.read_parquet(jalur_pq))) if jalur_pq.exists() else 0
+            cocok = baris_sql == baris_parquet
+            hasil.append(
+                {
+                    "tabel": nama_tabel,
+                    "parquet": str(jalur_pq.relative_to(ROOT)),
+                    "baris_parquet": baris_parquet,
+                    "baris_sql": baris_sql,
+                    "cocok": cocok,
+                }
+            )
+    finally:
+        con.close()
+    return hasil
+
+
 def cetak_ringkasan_sql(ringkasan: dict[str, int], db_path: Path = DUCKDB_FILE) -> None:
-    """Tampilkan ringkasan isi tabel DuckDB Silver dan Gold."""
+    """Tampilkan ringkasan isi tabel DuckDB Silver dan Gold serta perbandingan Parquet vs SQL."""
     bagian = ", ".join(f"{k}={v}" for k, v in ringkasan.items())
     rel_db = db_path.relative_to(ROOT) if db_path.is_relative_to(ROOT) else db_path
     print(f"Basis data SQL (DuckDB) tersimpan di {rel_db} ({bagian})")
+    if db_path.exists():
+        perbandingan = bandingkan_sql_dan_parquet(db_path=db_path)
+        print("Perbandingan jumlah baris SQL (DuckDB) vs Parquet:")
+        for item in perbandingan:
+            status = "COCOK (PK menolak duplikat)" if item["cocok"] else "TIDAK COCOK"
+            print(
+                f"  - {item['tabel']:<20}: Parquet = {item['baris_parquet']:>5,} | "
+                f"SQL = {item['baris_sql']:>5,} | Status = {status}"
+            )
 
 
 if __name__ == "__main__":

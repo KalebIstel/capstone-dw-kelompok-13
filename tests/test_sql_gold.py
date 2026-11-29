@@ -13,6 +13,8 @@ if str(ROOT) not in sys.path:
 
 from src.gold.muat_sql import (
     SPESIFIKASI_TABEL,
+    bandingkan_sql_dan_parquet,
+    cetak_ringkasan_sql,
     inisialisasi_duckdb,
     muat_semua_ke_sql,
 )
@@ -29,10 +31,17 @@ class TestSqlGoldDuckDB(unittest.TestCase):
             df_silver = pd.read_parquet(SPESIFIKASI_TABEL["silver"]["parquet"])
             df_panel = pd.read_parquet(SPESIFIKASI_TABEL["gold_panel"]["parquet"])
             df_nasional = pd.read_parquet(SPESIFIKASI_TABEL["gold_tabel_nasional"]["parquet"])
+            df_rekon = pd.read_parquet(SPESIFIKASI_TABEL["gold_rekonsiliasi"]["parquet"])
 
             self.assertEqual(ringkasan["silver"], len(df_silver))
             self.assertEqual(ringkasan["gold_panel"], len(df_panel))
             self.assertEqual(ringkasan["gold_tabel_nasional"], len(df_nasional))
+            self.assertEqual(ringkasan["gold_rekonsiliasi"], len(df_rekon))
+
+            perbandingan = bandingkan_sql_dan_parquet(db_path=db_path)
+            self.assertEqual(len(perbandingan), 4)
+            self.assertTrue(all(item["cocok"] for item in perbandingan))
+            cetak_ringkasan_sql(ringkasan, db_path=db_path)
 
             con = duckdb.connect(str(db_path))
             try:
