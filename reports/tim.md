@@ -84,7 +84,66 @@ Pemeriksaan metadata ILOSTAT DSD dan WDI mengonfirmasi batasan komparabilitas ya
 ---
 
 ## 4. Integrasi dan Rekonsiliasi
-*(Draf awal telah disiapkan pada `reports/daftar_pasangan_rekonsiliasi.md` dan `reports/tabel_nasional_periode_seri.csv` dengan 5 pasangan teridentifikasi; analisis selisih kuantitatif penuh dan dekomposisi revisi akan dikerjakan pada Sprint 2).*
+
+Bagian ini disusun langsung dari keluaran lapis Gold (`data/gold/panel.parquet` dan `data/gold/tabel_nasional.parquet`) serta catatan keputusan (`log-keputusan.csv` `K-001`–`K-023`) sebagai bahan utama paparan **Demo Sprint 2**.
+
+### 4.1 Ringkasan Arsitektur Integrasi Silver $\to$ Gold
+1. **Seleksi Deterministik ke Panel Provinsi (`data/gold/panel.parquet`):** Dari **1.325** baris Silver, aturan Gold (`src/gold/aturan_gold.py`) menyisihkan **605** baris duplikat JSON WebAPI BPS (`K-017`), **0** baris sub-tahunan (`K-018`), serta **132** baris nasional dan disagregasi (`17` BPS nasional, `31` WDI, `84` ILOSTAT — termasuk `56` disagregasi gender) ke luar panel provinsi (`K-019`). Sebanyak **588** observasi provinsi ber-rincian `total` diperluas menjadi grid penuh **646 sel** (`418` sel `var1186` 2015–2025 + `228` sel `var2658` 2020–2025) dengan **58** sel kosong eksplisit (`36 belum_terbentuk`, `8 masa_transisi`, `14 missing`; `K-006`, `K-020`), **29** penanda anomali Sprint 1 terbawa utuh (`23 outlier_asli`, `6 patahan_diduga`; `K-007`, `K-020`), serta satuan seragam `persen` tanpa normalisasi destruktif (`K-021`).
+2. **Tabel Nasional Integrasi (`data/gold/tabel_nasional.parquet`):** Menyandingkan seluruh **7 seri** Kasus 13 pada tingkat nasional (`wilayah_kode = 9999`) sebanyak **76 baris observasi teramati** across **30 periode** (`1996`–`2025`) dengan rincian agregat nasional (`total` atau `15-17`, `K-022`). Kolom `asal_angka` membedakan **17** baris `baris_indonesia` (`11` `var1186` + `6` `var2658`) dari **59** baris `pembanding` (`24` `SDG_0861_SEX_RT`, `28` `SL.UEM.NEET.ZS`, `3` `SDG_A871_SEX_AGE_RT`, `1` `SDG_B871_SEX_AGE_RT`, `3` `SL.TLF.0714.ZS`), sekaligus menolak agregat provinsi tanpa bobot populasi mikro Sakernas (`K-023`). Kedua definisi pekerja anak ILO (`SDG_A871_SEX_AGE_RT` dan `SDG_B871_SEX_AGE_RT`) dipertahankan sebagai seri terpisah (`K-010`, `K-019`).
+
+### 4.2 Matriks Pasangan yang Dibandingkan & Besar Selisih
+
+| Kode | Pasangan yang Dibandingkan | Seri Utama (BPS) | Seri Pembanding | Kelompok Umur | Irisan Tahun | Besar Selisih (`Utama - Pembanding`, pp) | Kategori Penjelasan |
+|:---:|---|---|---|:---:|:---:|---|---|
+| **P1** | NEET: BPS vs ILOSTAT | `var1186` (`total`) | `SDG_0861_SEX_RT` (`total`) | `15-24` vs `15-24` | **9 tahun** (`2015`–`2023`) | Rata-rata **`+0.905`**, median **`+0.711`**, rentang **`-0.055`** (`2021`) s.d. **`+2.480`** (`2020`) | **`metode`** |
+| **P2** | NEET: BPS vs WDI | `var1186` (`total`) | `SL.UEM.NEET.ZS` (`total`) | `15-24` vs `15-24` | **9 tahun** (`2015`–`2023`) | Rata-rata **`+0.905`**, median **`+0.711`**, rentang **`-0.055`** (`2021`) s.d. **`+2.480`** (`2020`) | **`metode`** *(bukan bukti independen dari P1)* |
+| **P3** | Antar-Pembanding NEET: ILOSTAT vs WDI | — | `SDG_0861_SEX_RT` vs `SL.UEM.NEET.ZS` | `15-24` vs `15-24` | **24 tahun** (`2000`–`2023`) | **`0.000`** pada 23 tahun (`2001`–`2023`); **`+0.001`** pada tahun **`2000`** (`29.376%` vs `29.375%`) | **`metode`** / pembulatan rilis *(uji `vintage` di Sprint 3)* |
+| **P4** | Pekerja Anak: BPS vs ILOSTAT Def A | `var2658` (`total`) | `SDG_A871_SEX_AGE_RT` (`15-17`) | `5-17` vs `15-17` | **1 tahun** (`2023`) | **`-0.037`** (`1.530%` vs `1.567%`) | **`cakupan`** (umur) + **`metode`** (CLS vs LFS) |
+| **P5** | Pekerja Anak: BPS vs ILOSTAT Def B | `var2658` (`total`) | `SDG_B871_SEX_AGE_RT` (`15-17`) | `5-17` vs `15-17` | **0 tahun** (BPS `2020`–`2025`; ILO B hanya `2009`: `4.527%`) | *N/A* (tidak beririsan) | **`definisi`** (pekerjaan domestik) + **`cakupan`** |
+| **P6** | Pekerja Anak: BPS vs WDI | `var2658` (`total`) | `SL.TLF.0714.ZS` (`total`) | `5-17` vs `7-14` | **0 tahun** (BPS `2020`–`2025`; WDI `2000, 2009, 2010`) | *N/A* (tidak beririsan) | **`cakupan`** (umur `7-14` vs `5-17`) + jeda 10 tahun |
+
+### 4.3 Tabel Detail Nilai & Selisih Tahunan Periode Beririsan
+
+#### A. Rekonsiliasi Tahunan Pemuda NEET (`2015`–`2023`, 9 Tahun Irisan)
+| Tahun | BPS `var1186` (%) | ILO `SDG_0861_SEX_RT` (%) | WDI `SL.UEM.NEET.ZS` (%) | Selisih BPS − ILO (pp) | Selisih BPS − WDI (pp) | Selisih ILO − WDI (pp) |
+|:---:|---:|---:|---:|---:|---:|---:|
+| 2015 | 24.77 | 22.919 | 22.919 | +1.851 | +1.851 | 0.000 |
+| 2016 | 23.19 | 22.479 | 22.479 | +0.711 | +0.711 | 0.000 |
+| 2017 | 21.41 | 21.449 | 21.449 | -0.039 | -0.039 | 0.000 |
+| 2018 | 22.15 | 21.738 | 21.738 | +0.412 | +0.412 | 0.000 |
+| 2019 | 21.77 | 20.547 | 20.547 | +1.223 | +1.223 | 0.000 |
+| 2020 | 24.28 | 21.800 | 21.800 | +2.480 | +2.480 | 0.000 |
+| 2021 | 22.40 | 22.455 | 22.455 | -0.055 | -0.055 | 0.000 |
+| 2022 | 23.22 | 22.336 | 22.336 | +0.884 | +0.884 | 0.000 |
+| 2023 | 22.25 | 21.569 | 21.569 | +0.681 | +0.681 | 0.000 |
+| **Ringkasan** | **21.41–24.77** | **20.547–22.919** | **20.547–22.919** | **Rata-rata +0.905 / Med +0.711** | **Rata-rata +0.905 / Med +0.711** | **0.000** (`2000`: `+0.001`) |
+
+#### B. Titik Amatan Seri Pekerja Anak di `data/gold/tabel_nasional.parquet`
+| Tahun | BPS `var2658` (`5-17`, %) | ILO Def A `SDG_A871` (`15-17`, %) | ILO Def B `SDG_B871` (`15-17`, %) | WDI `SL.TLF.0714.ZS` (`7-14`, %) | Catatan Rekonsiliasi |
+|:---:|---:|---:|---:|---:|---|
+| 2000 | — | — | — | 8.934 | Hanya WDI (usia 7–14) |
+| 2009 | — | 4.527 | 4.527 | 6.600 | A871 dan B871 identik (survei CLS yang sama, `K-010`) |
+| 2010 | — | — | — | 3.700 | Tahun terakhir seri WDI pekerja anak |
+| 2019 | — | 2.584 | — | — | A871 beralih dari CLS ke LFS (`K-010`) |
+| 2020–2022 | 2.15 / 1.74 / 1.60 | — | — | — | Hanya BPS nasional (`var2658` seri pendek 2020–2025) |
+| **2023** | **1.53** | **1.567** | — | — | **Irisan tunggal P4:** selisih **`-0.037`** pp (usia 5–17 vs 15–17) |
+| 2024–2025 | 1.93 / 1.64 | — | — | — | Hanya BPS nasional (`baris_indonesia`) |
+
+### 4.4 Penjelasan Setiap Kategori Rekonsiliasi
+
+1. **`definisi` (Perbedaan Konsep Indikator):**
+   Muncul pada **P5** (`var2658` vs `SDG_B871_SEX_AGE_RT`). Berbeda dengan indikator aktivitas ekonomi standar (`var2658` dan `SDG_A871`), Definisi B ILOSTAT memperhitungkan *hazardous unpaid household services* (pekerjaan rumah tangga ekstrem) dalam definisi pekerja anak (`K-011`). Meski pada `2009` nilai `SDG_A871` dan `SDG_B871` sama-sama `4.527%` karena pengukuran umur `15-17` dari survei CLS yang sama (`K-010`), secara konseptual keduanya tidak sebanding dengan seri BPS maupun dianggap dua bukti terpisah.
+2. **`cakupan` (Perbedaan Kelompok Umur atau Wilayah):**
+   Muncul pada **P4**, **P5**, dan **P6** (pekerja anak) serta pada level spasial seluruh pembanding global. BPS (`var2658`) mengukur anak usia **5–17 tahun**, WDI (`SL.TLF.0714.ZS`) mengukur usia **7–14 tahun**, sedangkan berkas amatan Indonesia pada ILOSTAT (`SDG_A871` dan `SDG_B871`) hanya memuat usia **15–17 tahun** (`K-011`). Oleh sebab itu, selisih kecil `-0.037` pp pada irisan tunggal `2023` (P4) bersifat koinsidensi statistik karena penyebut populasinya berbeda. Di sisi wilayah, pembanding ILOSTAT dan WDI hanya tersedia pada tingkat nasional (`wilayah_kode = 9999`), sehingga rekonsiliasi hanya dilakukan terhadap `baris_indonesia` BPS (`K-019`, `K-023`).
+3. **`metode` (Perbedaan Instrumen Survei, Bobot, atau Harmonisasi Model):**
+   Menjelaskan selisih pada **P1** dan **P2** (NEET `2015`–`2023`). Seluruh sumber mengukur kelompok umur yang sama (`15-24` tahun), namun angka BPS cenderung lebih tinggi (rata-rata `+0.905` pp; 7 dari 9 tahun positif) akibat perbedaan perlakuan definisi keaktifan pelatihan jangka pendek, penyesuaian bobot survei, serta model harmonisasi ILOSTAT. Puncak selisih terjadi pada **`2020` (`+2.480` pp)** bertepatan dengan guncangan pandemi COVID-19 yang juga terdeteksi sebagai tahun serentak di panel provinsi (`88.24%` provinsi naik, `K-007`). Kategori ini juga menjelaskan peralihan instrumen survei `SDG_A871` dari CLS (`2009`: `4.527%`) ke LFS/Sakernas (`2019`: `2.584%`, `2023`: `1.567%`, `K-010`), serta perbedaan pembulatan 3 desimal tahun `2000` pada **P3** (`+0.001` pp).
+4. **`vintage` (Perbedaan Rilis atau Waktu Unduhan Data):**
+   Pada paket data saat ini (snapshot `2026-10-17` untuk BPS dan `2026-10-20` untuk ILOSTAT/WDI), uji silang BPS CSV vs JSON menunjukkan selisih `0.000` (`K-009`, `K-017`), dan 23 dari 24 tahun irisan `SDG_0861_SEX_RT` vs `SL.UEM.NEET.ZS` (`2001`–`2023`) bernilai identik. Pemeriksaan apakah beda `0.001` pp di tahun `2000` dan potensi revisi angka historis antar-rilis berasal dari perbedaan *vintage* akan diuji tuntas melalui arsip 142 rilis WDI pada **Tahap 7 (Sprint 3)**.
+5. **`belum terjelaskan` (Selisih Residu):**
+   Tercatat **0 pasangan** berstatus `belum terjelaskan` pada Sprint 2 karena seluruh pasangan beririsan (P1–P4) dan pasangan tanpa irisan (P5–P6) telah memiliki penjelasan terverifikasi berdasarkan metadata DSD, judul tabel BPS, dan bukti observasi di `data/gold/` serta `log-keputusan.csv`.
+
+### 4.5 Kesiapan Bahan Paparan Demo Sprint 2
+Seluruh keluaran tahap 4–6 telah terverifikasi otomatis oleh `python pipeline.py` (`20/20` aturan validasi lolos di `reports/validasi.md`): panel provinsi `646` sel berketertelusuran penuh (`588/588` sel terisi cocok ke Silver) siap dianalisis bersama tabel nasional `76` baris dengan tetap memisahkan seri pekerja anak berdasarkan definisi dan cakupan umurnya.
 
 ---
 
