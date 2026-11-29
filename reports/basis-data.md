@@ -3,22 +3,22 @@
 * **Penyusun:** Kaleb Filbert Istel (NIM: 124450053)
 * **Komponen:** Integrasi, Penyimpanan, dan Skala (Tahap 5–7)
 * **Kasus:** 13 — Klaster C: Gender dan Ketenagakerjaan (Pemuda NEET [SDG 8.6.1] & Pekerja Anak [SDG 8.7.1])
-* **Rujukan Keputusan:** `K-024` di [log-keputusan.csv](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/log-keputusan.csv), diringkas di [reports/tim.md](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/reports/tim.md) bagian *Data dan lineage*.
+* **Rujukan Keputusan:** `K-024` di [log-keputusan.csv](../log-keputusan.csv), diringkas di [reports/tim.md](tim.md) bagian *Data dan lineage*.
 
 ---
 
 ## 1. Skema SQL Terpadu Silver dan Gold (`src/gold/skema.sql`)
 
-Seluruh tabel Silver dan Gold didefinisikan dengan DDL eksplisit, tipe data terukur, kunci primer komposit anti-duplikasi, batasan `CHECK`, serta indeks kueri pada [src/gold/skema.sql](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/src/gold/skema.sql), dan dibangun ulang otomatis ke `data/gold/capstone.duckdb` setiap kali `python pipeline.py` dijalankan lewat [src/gold/muat_sql.py](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/src/gold/muat_sql.py). Berkas `.duckdb` dikecualikan dari Git melalui `.gitignore` (`*.duckdb`).
+Seluruh tabel Silver dan Gold didefinisikan dengan DDL eksplisit, tipe data terukur, kunci primer komposit anti-duplikasi, batasan `CHECK`, serta indeks kueri pada [src/gold/skema.sql](../src/gold/skema.sql), dan dibangun ulang otomatis ke `data/gold/capstone.duckdb` setiap kali `python pipeline.py` dijalankan lewat [src/gold/muat_sql.py](../src/gold/muat_sql.py). Berkas `.duckdb` dikecualikan dari Git melalui `.gitignore` (`*.duckdb`).
 
 | Tabel SQL | Sumber Parquet | Kunci Primer (`PRIMARY KEY`) | Jumlah Kolom | Jumlah Baris (Parquet == SQL) | Batasan Integritas (`CHECK` / `NOT NULL`) |
 |---|---|---|---:|---:|---|
 | **`silver`** | `data/silver/silver.parquet` | `(sumber, seri_kode, wilayah_kode, periode, rincian, _berkas_raw)` | 11 | **1.325** | Seluruh kolom `NOT NULL`; `0 <= nilai <= 100`; `jenis_periode` baku; `wilayah_kode` valid (38 prov + `9999`). |
 | **`gold_panel`** | `data/gold/panel.parquet` | `(wilayah_kode, periode, seri_kode)` | 17 | **646** | `nilai IS NULL` diizinkan hanya saat `status_data != 'tersedia'` (58 sel kosong struktural); `0 <= nilai <= 100`; status wilayah & data tervalidasi. |
 | **`gold_tabel_nasional`** | `data/gold/tabel_nasional.parquet` | `(periode, seri_kode)` | 16 | **76** | Seluruh 16 kolom `NOT NULL` termasuk `_berkas_raw` & `_sha256_raw`; `wilayah_kode = 9999`; `peran_seri` & `asal_angka` terkunci. |
-| **`gold_rekonsiliasi`** | `data/gold/rekonsiliasi.parquet` *(siap Tahap 6)* | `(pasangan_id, periode, wilayah_kode)` | 17 | **0** *(siap-isi saat keluaran Tahap 6 hadir)* | `kategori_selisih` terkunci (`definisi`, `metode`, `vintage`, `cakupan`, `identik`, `belum terjelaskan`, `tidak_beririsan`); rentang nilai sah. |
+| **`gold_rekonsiliasi`** | `data/gold/rekonsiliasi.parquet` | `(pasangan_id, periode, wilayah_kode)` | 17 | **80** | `kategori_selisih` terkunci (`definisi berbeda`, `metode berbeda`, `vintage berbeda`, `cakupan berbeda`, `belum terjelaskan`, `tidak_beririsan`); rentang nilai sah. |
 
-*(Skema SQLite khusus Silver dari Sprint 1 di [src/silver/skema.sql](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/src/silver/skema.sql) dan [src/silver/muat_sql.py](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/src/silver/muat_sql.py) tetap dipertahankan utuh untuk kompatibilitas skrip mandiri Sprint 1).*
+*(Skema SQLite khusus Silver dari Sprint 1 di [src/silver/skema.sql](../src/silver/skema.sql) dan [src/silver/muat_sql.py](../src/silver/muat_sql.py) tetap dipertahankan utuh untuk kompatibilitas skrip mandiri Sprint 1).*
 
 ---
 
