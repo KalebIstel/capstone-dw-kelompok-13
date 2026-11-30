@@ -86,16 +86,131 @@ Pemeriksaan metadata ILOSTAT DSD dan WDI mengonfirmasi batasan komparabilitas ya
 
 ---
 
+
 ## 4. Integrasi dan Rekonsiliasi
-Tahap 6 dijalankan otomatis oleh `python pipeline.py` melalui modul `src/gold/rekonsiliasi.py` yang menghasilkan `data/gold/rekonsiliasi.parquet` (**80 baris** across **5 pasangan**, terdiri dari **19 baris berpasangan** dan **61 baris tanpa pasangan** yang tetap ditampilkan dengan `selisih = NULL`), dimuat ke tabel `gold_rekonsiliasi` DuckDB, serta dirinci lengkap di `reports/rekonsiliasi.md` (keputusan `K-025`). Statistik selisih seluruh baris berpasangan mencatat **median selisih = `+0.711` poin persentase** (`selisih = nilai_utama - nilai_pembanding`, tidak dihapus dan tidak dipaksa sama):
 
-- **P1 (`var1186` vs ILO `SDG_0861_SEX_RT`, 26 baris `2000–2025`, 9 beririsan `2015–2023`):** Kelompok umur identik (**15–24**). Selisih `2015–2019` dan `2021–2023` (`-0.055` s.d. `+1.851` pp) berkategori **`metode berbeda`** karena ILOSTAT memproses ulang mikrodata Sakernas (`NOTE_SOURCE: ILO-STATISTICS - Micro data processing`) serta menandai `2021` dengan `OBS_STATUS=B` (*Break in series: Methodology revised*). Khusus **2020** (selisih ekstrem `+2.480` pp: `24.28%` vs `21.800%`) dikategorikan **`belum terjelaskan`** (*dugaan:* penyesuaian instrumen/klasifikasi pelatihan Sakernas saat awal pandemi COVID-19; *bukti dicari:* `OBS_STATUS`/`NOTE_INDICATOR` di `DF_SDG_0861_SEX_RT.csv` kosong pada 2020 dan metadata `sdg8_neet.json` BPS hanya menulis `"Sumber: Sakernas, BPS"`).
-- **P2 (`var1186` vs WDI `SL.UEM.NEET.ZS`, 30 baris `1996–2025`, 9 beririsan `2015–2023`):** Angka beririsan identik 100% dengan `SDG_0861_SEX_RT` karena WDI mengadopsi langsung basis data ILOSTAT (`sumber2_indikator.json`), sehingga mewarisi kategori **`metode berbeda`** (`2015–2019, 2021–2023`) dan **`belum terjelaskan`** (`2020`).
-- **P3 (`var2658` vs ILO `SDG_A871_SEX_AGE_RT`, 8 baris, 1 beririsan `2023`):** Pada `2023` (`1.530%` vs `1.567%`, selisih `-0.037` pp) dikategorikan **`cakupan berbeda`** karena amatan aktual ILO Indonesia di `DF_SDG_A871_SEX_AGE_RT.csv` hanya memuat kode `AGE_CLDVERSION_Y15-17` (**15–17 tahun**) sedangkan BPS mencakup **5–17 tahun** (disertai peralihan survei ILO `CLS` pada `2009` ke `LFS` pada `2019/2023`).
-- **P4 (`var2658` vs ILO `SDG_B871_SEX_AGE_RT`, 7 baris, 0 beririsan):** Periode tidak tumpang tindih (`2009` `CLS` umur 15–17 vs `2020–2025` BPS; `selisih = NULL`, status `tidak_beririsan`) dan secara metadata DSD tergolong **`definisi berbeda`** karena mencakup pekerjaan rumah tangga $\ge 21$ jam.
-- **P5 (`var2658` vs WDI `SL.TLF.0714.ZS`, 9 baris, 0 beririsan):** Seri WDI mengukur usia **7–14 tahun** dan berhenti di `2010` (`2000, 2009, 2010`), sehingga tidak beririsan periode dengan BPS `2020–2025` (`selisih = NULL`, status `tidak_beririsan`) dan memiliki **`cakupan berbeda`**.
+Bagian ini disusun berdasarkan keluaran lapis Gold (`data/gold/panel.parquet`, `data/gold/tabel_nasional.parquet`, dan `data/gold/rekonsiliasi.parquet`) serta catatan keputusan (`log-keputusan.csv`). Seluruh angka yang tertera dapat ditarik ulang langsung dari berkas-berkas tersebut.
 
-*(Analisis revisi antar-rilis arsip WDI akan dilanjutkan pada Sprint 3 di Tahap 7).*
+### 4.1 Ringkasan Arsitektur Integrasi Silver ke Gold
+
+Proses integrasi Silver ke Gold dijalankan otomatis melalui `python pipeline.py` dan menghasilkan tiga keluaran utama (K-017 s.d. K-025):
+
+1. **Panel Provinsi (`data/gold/panel.parquet`):** Dari 1.325 baris Silver, aturan Gold (`src/gold/aturan_gold.py`) secara deterministik menyisihkan:
+   - **605 baris** duplikat format JSON WebAPI BPS (konsistensi nilai terbukti $\Delta = 0.000000$ pada 605 pasang; K-017, K-009),
+   - **0 baris** sub-tahunan (seluruh 720 baris Silver sudah tahunan; K-018), dan
+   - **132 baris** nasional (`wilayah_kode = 9999`) dan disagregasi non-panel (17 baris nasional BPS, 31 baris WDI, 84 baris ILOSTAT termasuk disagregasi gender; K-019).
+
+   Sebanyak **588 observasi** provinsi ber-rincian `total` diperluas menjadi **grid penuh 646 sel** (`var1186`: 418 sel, `var2658`: 228 sel). Grid memuat **58 sel kosong eksplisit** (36 `belum_terbentuk`, 8 `masa_transisi`, 14 `missing`; K-020) dan mewarisi **29 penanda anomali Sprint 1** (23 `outlier_asli`, 6 `patahan_diduga`; K-007). Satuan diseragamkan ke `persen` tanpa mengubah nilai asli, dan ketertelusuran **588/588** sel terisi ke Silver diverifikasi (K-021).
+
+2. **Tabel Nasional (`data/gold/tabel_nasional.parquet`):** Mengintegrasikan 7 seri Kasus 13 pada tingkat nasional (`wilayah_kode = 9999`) sebanyak **76 baris observasi** dalam **30 periode (1996–2025)**. Kolom `asal_angka` membedakan **17 baris `baris_indonesia`** (BPS `var1186` 2015–2025 dan `var2658` 2020–2025) dan **59 baris `pembanding`** (ILOSTAT dan WDI). Agregat provinsi tidak dibuat tanpa bobot populasi mikro Sakernas (K-023). Kedua definisi pekerja anak ILO (`SDG_A871_SEX_AGE_RT` dan `SDG_B871_SEX_AGE_RT`) dipertahankan sebagai seri terpisah (K-022).
+
+   Nilai BPS Indonesia (`baris_indonesia`) yang dapat ditarik ulang dari `data/gold/tabel_nasional.parquet`:
+
+   | Periode | `var1186` (NEET 15–24, %) | `var2658` (Pekerja Anak 5–17, %) |
+   |:---:|---:|---:|
+   | 2015 | 24.770 | — |
+   | 2016 | 23.190 | — |
+   | 2017 | 21.410 | — |
+   | 2018 | 22.150 | — |
+   | 2019 | 21.770 | — |
+   | 2020 | 24.280 | 2.150 |
+   | 2021 | 22.400 | 1.740 |
+   | 2022 | 23.220 | 1.600 |
+   | 2023 | 22.250 | 1.530 |
+   | 2024 | 20.310 | 1.930 |
+   | 2025 | 19.440 | 1.640 |
+
+3. **Tabel Rekonsiliasi (`data/gold/rekonsiliasi.parquet`):** Dihasilkan oleh `src/gold/rekonsiliasi.py` via *full outer join* pada periode, sehingga **80 baris** mencakup 5 pasangan: **19 baris berpasangan** (memiliki irisan periode) dan **61 baris tanpa pasangan** (`selisih = NULL`, kategori `tidak_beririsan`). Dimuat ke tabel `gold_rekonsiliasi` di `data/gold/capstone.duckdb` dan didokumentasikan di `reports/rekonsiliasi.md` (K-025).
+
+---
+
+### 4.2 Matriks Pasangan yang Dibandingkan
+
+| Kode | Pasangan yang Dibandingkan | Seri Utama | Seri Pembanding | Kelompok Umur | Irisan Tahun | Total Baris | Berpasangan | Tanpa Pasangan |
+|:---:|---|---|---|:---:|:---:|---:|---:|---:|
+| **P1** | NEET: BPS vs ILOSTAT | `var1186` | `SDG_0861_SEX_RT` | 15–24 vs 15–24 | 2015–2023 (9 tahun) | 26 | 9 | 17 |
+| **P2** | NEET: BPS vs WDI | `var1186` | `SL.UEM.NEET.ZS` | 15–24 vs 15–24 | 2015–2023 (9 tahun) | 30 | 9 | 21 |
+| **P3** | Pekerja Anak: BPS vs ILO Def. A | `var2658` | `SDG_A871_SEX_AGE_RT` | 5–17 vs 15–17 | 2023 (1 tahun) | 8 | 1 | 7 |
+| **P4** | Pekerja Anak: BPS vs ILO Def. B | `var2658` | `SDG_B871_SEX_AGE_RT` | 5–17 vs 15–17 | Tidak ada (0 tahun) | 7 | 0 | 7 |
+| **P5** | Pekerja Anak: BPS vs WDI | `var2658` | `SL.TLF.0714.ZS` | 5–17 vs 7–14 | Tidak ada (0 tahun) | 9 | 0 | 9 |
+| | **Total** | | | | | **80** | **19** | **61** |
+
+> [!NOTE] Sumber data pasangan: `_berkas_raw_utama` (BPS: `bps/2026-10-17/sdg8_neet.csv` atau `bps/2026-10-17/sdg8_8_7_1_v2658.csv`) dan `_berkas_raw_pembanding` (ILOSTAT: `ilostat/2026-10-20/data/DF_SDG_*.csv`; WDI: `wdi/2026-10-20/data/kelompok-06-hal-01.json`) tersimpan di setiap baris `rekonsiliasi.parquet` bersama `_sha256_raw` masing-masing untuk auditabilitas penuh.
+
+---
+
+### 4.3 Tabel Selisih Lengkap — 19 Baris Berpasangan
+
+Seluruh angka berikut ditarik ulang langsung dari `data/gold/rekonsiliasi.parquet` (kolom `nilai_utama`, `nilai_pembanding`, `selisih`, `kategori_selisih`):
+
+| ID | Periode | Nilai BPS (%) | Nilai Pembanding (%) | Selisih (pp) | Kategori Penjelasan |
+|:---:|:---:|---:|---:|---:|:---|
+| **P1** | 2015 | 24.770 | 22.919 | **+1.851** | `metode berbeda` |
+| **P1** | 2016 | 23.190 | 22.479 | **+0.711** | `metode berbeda` |
+| **P1** | 2017 | 21.410 | 21.449 | **−0.039** | `metode berbeda` |
+| **P1** | 2018 | 22.150 | 21.738 | **+0.412** | `metode berbeda` |
+| **P1** | 2019 | 21.770 | 20.547 | **+1.223** | `metode berbeda` |
+| **P1** | 2020 | 24.280 | 21.800 | **+2.480** | `belum terjelaskan` |
+| **P1** | 2021 | 22.400 | 22.455 | **−0.055** | `metode berbeda` |
+| **P1** | 2022 | 23.220 | 22.336 | **+0.884** | `metode berbeda` |
+| **P1** | 2023 | 22.250 | 21.569 | **+0.681** | `metode berbeda` |
+| **P2** | 2015 | 24.770 | 22.919 | **+1.851** | `metode berbeda` |
+| **P2** | 2016 | 23.190 | 22.479 | **+0.711** | `metode berbeda` |
+| **P2** | 2017 | 21.410 | 21.449 | **−0.039** | `metode berbeda` |
+| **P2** | 2018 | 22.150 | 21.738 | **+0.412** | `metode berbeda` |
+| **P2** | 2019 | 21.770 | 20.547 | **+1.223** | `metode berbeda` |
+| **P2** | 2020 | 24.280 | 21.800 | **+2.480** | `belum terjelaskan` |
+| **P2** | 2021 | 22.400 | 22.455 | **−0.055** | `metode berbeda` |
+| **P2** | 2022 | 23.220 | 22.336 | **+0.884** | `metode berbeda` |
+| **P2** | 2023 | 22.250 | 21.569 | **+0.681** | `metode berbeda` |
+| **P3** | 2023 | 1.530 | 1.567 | **−0.037** | `cakupan berbeda` |
+
+**Statistik ringkasan (19 baris berpasangan):** Median selisih = **+0.711 pp** · Median selisih absolut = **0.711 pp** · Selisih terbesar = **+2.480 pp** (P1/P2, 2020) · Selisih terkecil = **−0.037 pp** (P3, 2023).
+
+> [!NOTE] P2 (WDI) memiliki nilai identik dengan P1 (ILOSTAT) pada 2015–2023 karena World Bank mengadopsi data terharmonisasi ILO. P1 dan P2 bukan dua bukti independen pada periode tersebut (K-010).
+
+---
+
+### 4.4 Penjelasan Kategori Rekonsiliasi
+
+#### 1. `metode berbeda` — P1 & P2, 2015–2019 dan 2021–2023 (16 baris)
+Meskipun BPS (`var1186`) dan ILOSTAT (`SDG_0861_SEX_RT`) sama-sama menggunakan **Sakernas/LFS** dan kelompok umur **15–24 tahun**, ILOSTAT mengolah ulang mikrodata (*micro data processing*, tercatat di kolom `NOTE_SOURCE` berkas `DF_SDG_0861_SEX_RT.csv`) dengan definisi pelatihan dan referensi yang terharmonisasi berbeda dari tabulasi resmi BPS. Perbedaan tanggal pembaruan (BPS: `last_update 2026-02-24` vs snapshot ILO: `2026-10-20`) juga mencerminkan kemungkinan revisi seri berbeda waktu. Selisih pada periode ini (kisaran −0.055 s.d. +1.851 pp) konsisten dengan literatur harmonisasi ILO yang umumnya menghasilkan angka lebih rendah dari publikasi resmi negara.
+
+#### 2. `belum terjelaskan` — P1 & P2, 2020 (2 baris)
+Selisih ekstrem **+2.480 pp** (BPS: 24.28% vs ILO/WDI: 21.80%) pada 2020 menonjol dibandingkan pola 2015–2019 dan 2021–2023. Dugaan: penyesuaian instrumen wawancara telepon Sakernas atau reklasifikasi peserta pelatihan pada awal pandemi COVID-19 sebelum revisi seri dicatat. **Bukti yang dicari namun tidak ditemukan:** kolom `OBS_STATUS` dan `NOTE_INDICATOR` pada `DF_SDG_0861_SEX_RT.csv` bernilai kosong (`NaN`) untuk tahun 2020; metadata WDI (`sumber2_indikator.json`) merujuk ke ILOSTAT tanpa catatan tahunan 2020; dan berkas mentah BPS (`sdg8_neet.json`) tidak memuat rincian metodologi tahunan. Selisih ini tidak dihapus atau disesuaikan (K-025).
+
+#### 3. `cakupan berbeda` — P3, 2023 (1 baris)
+Meskipun DSD `SDG_A871_SEX_AGE_RT.json` mendefinisikan kerangka **5–17 tahun**, data aktual Indonesia di `DF_SDG_A871_SEX_AGE_RT.csv` hanya memuat kode dimensi `AGE_CLDVERSION_Y15-17` (**15–17 tahun**). BPS `var2658` mencakup **5–17 tahun**. Irisan 1 tahun (2023): BPS = **1.530%** vs ILO = **1.567%**, selisih **−0.037 pp**. Angka ILO yang sedikit lebih tinggi konsisten dengan kelompok umur yang lebih sempit (15–17 tahun cenderung mencatat prevalensi pekerja anak lebih tinggi per segmen kelompok umur tertentu dibanding anak 5–14 tahun yang umumnya kurang terekspos ekonomi formal di Indonesia).
+
+#### 4. `tidak_beririsan` — P3 parsial, P4, P5 (61 baris)
+Digunakan ketika kedua seri tidak memiliki periode pengamatan yang sama, sehingga selisih tidak dapat dihitung. Nilai `selisih = NULL` bukan berarti selisih nol:
+- **P4** (`var2658` vs `SDG_B871_SEX_AGE_RT`): ILO hanya memiliki amatan 2009 (nilai 4.527%, survei CLS), sedangkan BPS memiliki data 2020–2025. DSD B871 memperluas definisi dengan memasukkan pekerjaan rumah tangga ≥ 21 jam/minggu.
+- **P5** (`var2658` vs `SL.TLF.0714.ZS`): WDI (`Understanding Children's Work`, kelompok **7–14 tahun**) berhenti pada 2010 (amatan 2000, 2009, 2010; kisaran 3.70%–8.93%), terpisah jeda 10 tahun dari BPS yang mulai 2020. Kelompok umur pun berbeda (7–14 vs 5–17 tahun).
+
+---
+
+### 4.5 Kesiapan Integrasi dan Reproduksibilitas
+
+Seluruh keluaran integrasi dan rekonsiliasi dapat direproduksi dengan satu perintah:
+
+```bash
+python pipeline.py
+```
+
+Log eksekusi terakhir yang diverifikasi (29 November 2026, commit `680ab36`):
+```
+Panel Gold tersimpan di data/gold/panel.parquet (646 sel) | tertelusur Silver: 588/588 | penanda anomali: 23 outlier_asli, 6 patahan_diduga
+Tabel nasional Gold tersimpan di data/gold/tabel_nasional.parquet (76 baris, 30 periode x 7 seri | asal_angka: 17 baris_indonesia, 59 pembanding | tertelusur Silver: 76/76)
+Tabel rekonsiliasi Gold tersimpan di data/gold/rekonsiliasi.parquet (80 baris, 5 pasangan | berpasangan: 19, tanpa pasangan: 61 | selisih_median: +0.711)
+Basis data SQL (DuckDB) tersimpan di data/gold/capstone.duckdb (silver=1325, gold_panel=646, gold_tabel_nasional=76, gold_rekonsiliasi=80)
+[VALIDASI TOTAL] Lolos 20/20 aturan (Silver + Gold).
+```
+
+Validasi otomatis (`src/validasi/`) memastikan:
+- **Aturan Gold 1:** Kunci panel unik — 0 duplikat pada `['seri_kode', 'wilayah_kode', 'periode', 'rincian']`.
+- **Aturan Gold 2:** Satuan satu per indikator — setiap indikator memiliki tepat 1 satuan (`persen`).
+- **Aturan Gold 3:** Setiap sel Gold punya pasangan di Silver — **588/588** sel terisi cocok.
+- **Aturan Gold 4:** Setiap baris rekonsiliasi punya kategori — **76/76** baris memiliki `topik`, `peran_seri`, dan `asal_angka` lengkap.
 
 ---
 
