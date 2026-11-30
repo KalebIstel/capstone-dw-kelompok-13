@@ -14,12 +14,21 @@ from __future__ import annotations
 
 from pathlib import Path
 import statistics
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+_venv_lib = ROOT / ".venv" / "Lib" / "site-packages"
+if _venv_lib.exists() and str(_venv_lib) not in sys.path:
+    sys.path.insert(0, str(_venv_lib))
+
 import pandas as pd
 
 from src.gold.tabel_nasional import OUTPUT_PARQUET as TABEL_NASIONAL_PATH
 
-ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_PARQUET = ROOT / "data/gold/rekonsiliasi.parquet"
+OUTPUT_CSV = ROOT / "reports/tabel_rekonsiliasi.csv"
 OUTPUT_MD = ROOT / "reports/rekonsiliasi.md"
 
 KATEGORI_BERPASANGAN_SAH = {
@@ -332,29 +341,43 @@ def tulis_laporan_rekonsiliasi(
     berpasangan = df_rekon[df_rekon["nilai_utama"].notna() & df_rekon["nilai_pembanding"].notna()].copy()
 
     baris_ringkas_pasangan = []
+    baris_tanpa_pasangan = []
     for spec in PASANGAN_REKONSILIASI:
         sub = df_rekon[df_rekon["pasangan_id"] == spec["pasangan_id"]]
         sub_p = sub[sub["nilai_utama"].notna() & sub["nilai_pembanding"].notna()]
+        sub_np = sub[sub["nilai_utama"].isna() | sub["nilai_pembanding"].isna()]
         periode_irisan = (
             f"{sub_p['periode'].min()}–{sub_p['periode'].max()}"
             if len(sub_p) > 1
             else (sub_p["periode"].iloc[0] if len(sub_p) == 1 else "Tidak ada (0 tahun)")
         )
         med = f"{statistics.median(sub_p['selisih']):+.3f}" if len(sub_p) else "—"
+        daftar_kat = ", ".join(f"`{k}`" for k in sorted(sub_p["kategori_selisih"].unique())) if len(sub_p) else f"`{spec['kategori_default']}` *(0 irisan)*"
+        alasan_utama = spec["penjelasan_default"] if len(sub_p) else spec["penjelasan_tanpa_pasangan"]
+
         baris_ringkas_pasangan.append(
             f"| **{spec['pasangan_id']}** | `{spec['seri_utama']}` ({spec['kelompok_umur_utama']}) vs "
             f"`{spec['seri_pembanding']}` ({spec['kelompok_umur_pembanding']}) | {len(sub)} | "
-            f"**{len(sub_p)}** ({periode_irisan}) | {len(sub) - len(sub_p)} | {med} |"
+            f"**{len(sub_p)}** ({periode_irisan}) | {len(sub_np)} | {med} | {daftar_kat} | {alasan_utama} |"
+        )
+
+        tahun_utama_saja = sorted(sub_np[sub_np["nilai_utama"].notna()]["periode"].tolist())
+        tahun_pemb_saja = sorted(sub_np[sub_np["nilai_pembanding"].notna()]["periode"].tolist())
+        baris_tanpa_pasangan.append(
+            f"| **{spec['pasangan_id']}** | {len(sub_np)} | "
+            f"{', '.join(tahun_utama_saja) if tahun_utama_saja else '—'} | "
+            f"{', '.join(tahun_pemb_saja) if tahun_pemb_saja else '—'} | "
+            f"`tidak_beririsan` (`{spec['kategori_default']}`) | {spec['penjelasan_tanpa_pasangan']} |"
         )
 
     baris_detail_irisan = []
     for row in berpasangan.to_dict(orient="records"):
-        ringkas_ket = row["penjelasan"].split(".")[0] + "."
+        penjelasan_utuh = str(row["penjelasan"]).replace("|", "/")
         baris_detail_irisan.append(
             f"| {row['pasangan_id']} | {row['periode']} | `{row['seri_utama']}` | "
             f"`{row['seri_pembanding']}` | {row['nilai_utama']:.2f}% | "
             f"{row['nilai_pembanding']:.3f}% | **{row['selisih']:+.3f}** | "
-            f"`{row['kategori_selisih']}` | {ringkas_ket} |"
+            f"`{row['kategori_selisih']}` | {penjelasan_utuh} |"
         )
 
     belum_df = berpasangan[berpasangan["kategori_selisih"] == "belum terjelaskan"]
@@ -367,24 +390,25 @@ def tulis_laporan_rekonsiliasi(
 
 * **Penyusun:** Kaleb Filbert Istel (NIM: `124450053`)
 * **Keluaran Parquet:** `data/gold/rekonsiliasi.parquet` (**{ringkasan['total_baris']} baris** total across **{ringkasan['pasangan_rekonsiliasi']} pasangan**)
+* **Salinan CSV Lengkap (80 Baris):** `reports/tabel_rekonsiliasi.csv`
 * **Tabel SQL DuckDB:** `gold_rekonsiliasi` pada `data/gold/capstone.duckdb` (`PRIMARY KEY (pasangan_id, periode, wilayah_kode)`)
 * **Statistik Selisih (19 baris berpasangan):** median selisih = **`{ringkasan['selisih_median']:+.3f}` poin persentase** (median absolut = `{ringkasan['selisih_abs_median']:.3f}` pp)
 
 ---
 
-## 1. Ringkasan 5 Pasangan Rekonsiliasi (Panduan Kelompok Bagian 3)
+## 1. Ringkasan 5 Pasangan Rekonsiliasi, Kategori, & Alasannya
 
 Seluruh periode dari masing-masing seri utama dan pembanding digabung menggunakan *full outer join* sehingga periode tanpa pasangan tetap tampil (`selisih = NULL`, kategori `tidak_beririsan`), dan selisih angka tidak pernah dihapus ataupun dipaksa sama.
 
-| ID | Pasangan & Kelompok Umur | Total Baris | Berpasangan (Irisan) | Tanpa Pasangan | Median Selisih (pp) |
-|:---:|---|---:|---:|---:|---:|
+| ID | Pasangan & Kelompok Umur | Total Baris | Berpasangan (Irisan) | Tanpa Pasangan | Median Selisih (pp) | Kategori Selisih | Alasan & Bukti Utama |
+|:---:|---|---:|---:|---:|---:|---|---|
 {chr(10).join(baris_ringkas_pasangan)}
 
 ---
 
-## 2. Tabel Selisih pada Seluruh Periode Beririsan (19 Baris)
+## 2. Tabel Detail Selisih pada Seluruh Periode Beririsan (19 Baris)
 
-| ID | Periode | Seri Utama | Seri Pembanding | Nilai Utama | Nilai Pembanding | Selisih (Utama - Pembanding) | Kategori Penjelasan | Ringkasan Bukti |
+| ID | Periode | Seri Utama | Seri Pembanding | Nilai Utama | Nilai Pembanding | Selisih (Utama - Pembanding) | Kategori Penjelasan | Alasan Penuh & Bukti Metadata |
 |:---:|:---:|---|---|---:|---:|---:|---|---|
 {chr(10).join(baris_detail_irisan)}
 
@@ -396,7 +420,13 @@ Seluruh periode dari masing-masing seri utama dan pembanding digabung menggunaka
 
 ---
 
-## 4. Catatan Pasangan Pekerja Anak Tanpa Irisan & Perubahan Definisi (`P3`, `P4`, `P5`)
+## 4. Rincian Periode Tanpa Pasangan (61 Baris) & Perubahan Definisi (`P1`–`P5`)
+
+Seluruh periode di luar irisan tetap disimpan pada `data/gold/rekonsiliasi.parquet`, `reports/tabel_rekonsiliasi.csv`, dan tabel SQL `gold_rekonsiliasi` dengan `selisih = NULL`:
+
+| ID | Jumlah Tanpa Pasangan | Periode Utama Saja (`nilai_pembanding = NULL`) | Periode Pembanding Saja (`nilai_utama = NULL`) | Kategori Status | Alasan Ketiadaan Irisan & Perbedaan Metadata |
+|:---:|---:|---|---|---|---|
+{chr(10).join(baris_tanpa_pasangan)}
 
 1. **`P3` (`var2658` vs `SDG_A871_SEX_AGE_RT`):** Hanya beririsan 1 tahun (**2023**: `1.530%` vs `1.567%`, selisih `-0.037` pp). Dikategorikan **`cakupan berbeda`** karena meski DSD menyebut kerangka 5–17 tahun, data aktual Indonesia di `DF_SDG_A871_SEX_AGE_RT.csv` hanya memuat kode dimensi `AGE_CLDVERSION_Y15-17` (**15–17 tahun**), bukan 5–17 tahun seperti BPS `var2658`. Selain itu, tahun 2009 pada seri ILO bersumber survei `CLS` sedangkan 2019 dan 2023 bersumber `LFS`.
 2. **`P4` (`var2658` vs `SDG_B871_SEX_AGE_RT`):** Memiliki **0 tahun tumpang tindih** (`2009` di ILO vs `2020–2025` di BPS). DSD `SDG_B871_SEX_AGE_RT.json` memperluas definisi dengan memasukkan pekerjaan rumah tangga (≥ 21 jam/minggu; **`definisi berbeda`**). Pada tahun 2009 (`4.527%`, `CLS`), angkanya identik dengan `SDG_A871_SEX_AGE_RT` karena ambang umur 15–17 hanya menghitung aktivitas ekonomi ≥ 43 jam.
@@ -405,13 +435,34 @@ Seluruh periode dari masing-masing seri utama dan pembanding digabung menggunaka
     output_md.write_text(isi, encoding="utf-8")
 
 
+def cetak_ringkasan_rekonsiliasi(df_rekon: pd.DataFrame, ringkasan: dict) -> None:
+    """Cetak ringkasan tabel 5 pasangan rekonsiliasi beserta kategori selisih ke terminal."""
+    print(
+        f"Tabel rekonsiliasi Gold tersimpan di data/gold/rekonsiliasi.parquet & reports/tabel_rekonsiliasi.csv "
+        f"({ringkasan['total_baris']} baris, {ringkasan['pasangan_rekonsiliasi']} pasangan | "
+        f"berpasangan: {ringkasan['baris_berpasangan']}, tanpa pasangan: {ringkasan['baris_tanpa_pasangan']} | "
+        f"selisih_median: {ringkasan['selisih_median']:+.3f})"
+    )
+    for spec in PASANGAN_REKONSILIASI:
+        sub = df_rekon[df_rekon["pasangan_id"] == spec["pasangan_id"]]
+        sub_p = sub[sub["nilai_utama"].notna() & sub["nilai_pembanding"].notna()]
+        kat = ", ".join(sorted(sub_p["kategori_selisih"].unique())) if len(sub_p) else f"tidak_beririsan ({spec['kategori_default']})"
+        med = f"{statistics.median(sub_p['selisih']):+.3f}" if len(sub_p) else "N/A"
+        print(
+            f"  - {spec['pasangan_id']} ({spec['seri_utama']} vs {spec['seri_pembanding']}): "
+            f"total={len(sub)}, berpasangan={len(sub_p)}, tanpa_pasangan={len(sub)-len(sub_p)}, "
+            f"median={med}, kategori=[{kat}]"
+        )
+
+
 def simpan_rekonsiliasi(
     tabel_nasional: pd.DataFrame | None = None,
     tabel_nasional_path: Path = TABEL_NASIONAL_PATH,
     output_parquet: Path = OUTPUT_PARQUET,
+    output_csv: Path = OUTPUT_CSV,
     output_md: Path = OUTPUT_MD,
 ) -> tuple[pd.DataFrame, dict]:
-    """Bentuk, verifikasi, dan simpan data/gold/rekonsiliasi.parquet beserta reports/rekonsiliasi.md."""
+    """Bentuk, verifikasi, dan simpan data/gold/rekonsiliasi.parquet, CSV, serta reports/rekonsiliasi.md."""
     df_rekon = buat_tabel_rekonsiliasi(
         tabel_nasional=tabel_nasional,
         tabel_nasional_path=tabel_nasional_path,
@@ -419,15 +470,11 @@ def simpan_rekonsiliasi(
     ringkasan = verifikasi_rekonsiliasi(df_rekon)
 
     output_parquet.parent.mkdir(parents=True, exist_ok=True)
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
     df_rekon.to_parquet(output_parquet, index=False)
+    df_rekon.to_csv(output_csv, index=False, encoding="utf-8-sig")
     tulis_laporan_rekonsiliasi(df_rekon, ringkasan, output_md=output_md)
-
-    print(
-        f"Tabel rekonsiliasi Gold tersimpan di data/gold/rekonsiliasi.parquet "
-        f"({ringkasan['total_baris']} baris, {ringkasan['pasangan_rekonsiliasi']} pasangan | "
-        f"berpasangan: {ringkasan['baris_berpasangan']}, tanpa pasangan: {ringkasan['baris_tanpa_pasangan']} | "
-        f"selisih_median: {ringkasan['selisih_median']:+.3f})"
-    )
+    cetak_ringkasan_rekonsiliasi(df_rekon, ringkasan)
     return df_rekon, ringkasan
 
 
