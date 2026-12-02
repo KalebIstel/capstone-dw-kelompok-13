@@ -1,9 +1,20 @@
-# data mentah diunduh ulang dengan unduh_data.py; tidak di-commit
+# Data mentah & dokumen kasus (diunduh ulang dengan unduh_data.py)
 data/raw/
 data/KASUS.md
 data/LISENSI.md
-# Silver dan Gold boleh di-commit bila < 20 MB (dinilai dan dicocokkan); basis data besar tidak
+
+# Basis data SQL tidak di-commit (dihasilkan ulang oleh pipeline.py)
 *.duckdb
+*.duckdb.wal
+*.db
+*.sqlite
+*.sqlite3
+
+# Berkas sementara Python & IDE
 __pycache__/
+*.py[cod]
 .ipynb_checkpoints/
+.pytest_cache/
 .venv/
+.DS_Store
+Thumbs.db
