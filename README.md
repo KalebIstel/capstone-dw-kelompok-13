@@ -1,6 +1,5 @@
 # Pemuda NEET dan Pekerja Anak di Indonesia (Kasus 13 — Klaster C: Gender dan Ketenagakerjaan)
 
-
 Repositori proyek akhir **Capstone Data Wrangling** Program Studi Sains Data, Institut Teknologi Sumatera (ITERA). Proyek ini membangun *pipeline* rekayasa data (*end-to-end data engineering pipeline*) yang dapat direproduksi sepenuhnya—mulai dari ekstraksi berkas mentah multi-format, penyeragaman skema, pembentukan tabel panel analitis, penyimpanan basis data relasional, hingga rekonsiliasi lintas sumber untuk mengevaluasi indikator **SDG 8.6.1 (Pemuda NEET)** dan **SDG 8.7.1 (Pekerja Anak)** di Indonesia lintas 38 provinsi dan perbandingan global.
 
 ---
@@ -29,35 +28,45 @@ Seluruh 16 berkas mentah pada lapis Bronze (`data/raw/`) diunduh dari *snapshot*
 
 ## Arsitektur & Alur Pemrosesan
 
-Pengolahan data menerapkan arsitektur **Medallion (Bronze → Silver → Gold)** yang dilengkapi pencatatan *data lineage*, validasi skema otomatis, serta pemuatan ke mesin kueri SQL:
-
 ```text
-[Lapis Bronze: data/raw/ (16 berkas terverifikasi SHA-256)]
-       │
-       ▼  1. Ekstraksi & Lineage (src/ekstraksi/)
-          Pembacaan CSV, WebAPI JSON BPS, WDI JSON, dan SDMX-CSV ILOSTAT
-          + penyematan metadata _berkas_raw & _sha256_raw
-       │
-       ▼  2. Pembersihan & Penyeragaman (src/silver/)
-          Standarisasi 38 provinsi (susunan 2025), penyeragaman satuan ('persen'),
-          encoding demografi, penyaringan 101 baris null WDI, & pelabelan 29 anomali (IQR & Z-score)
-       │
-       ▼  [Lapis Silver: data/silver/silver.parquet (1.325 baris) & data/silver/silver.db (SQLite)]
-       │
-       ▼  3. Transformasi & Integrasi Gold (src/gold/aturan_gold.py & tabel_nasional.py)
-          • Panel Provinsi (data/gold/panel.parquet): Grid penuh 646 sel (38 provinsi × periode)
-          • Tabel Nasional (data/gold/tabel_nasional.parquet): 76 baris integrasi 7 seri (1996–2025)
-       │
-       ▼  4. Rekonsiliasi Lintas Sumber (src/gold/rekonsiliasi.py)
-          Full outer join antara seri utama BPS dengan pembanding ILOSTAT & WDI (5 pasangan, 80 baris)
-          → data/gold/rekonsiliasi.parquet & reports/rekonsiliasi.md
-       │
-       ▼  5. Penyimpanan SQL & Validasi Otomatis (src/gold/muat_sql.py & src/validasi/)
-          Pemuatan ke DuckDB (data/gold/capstone.duckdb) + 20 aturan validasi Pandera (16 Silver + 4 Gold)
-       │
-       ▼
-[Keluaran Akhir: Tabel Analitis Gold, Database DuckDB/SQLite, & Laporan Validasi]
+Data Mentah (Bronze - 16 berkas SHA-256)
+        |
+        v
+Ekstraksi & Penyematan Lineage
+        |
+        v
+Silver Layer (1.325 baris)
+        |
+        v
+Transformasi & Integrasi Gold
+        |
+        v
+Panel Provinsi (646 sel) & Tabel Nasional (76 baris)
+        |
+        v
+Penyimpanan SQL (DuckDB & SQLite)
+        |
+        v
+Rekonsiliasi Lintas Sumber (BPS vs ILOSTAT & WDI)
+        |
+        v
+Validasi Skema Pandera (20 Aturan) & Laporan
 ```
+
+**1. Bronze — Ekstraksi & Lineage Data**
+Data mentah multi-format (CSV, WebAPI JSON BPS, WDI JSON, dan SDMX-CSV ILOSTAT) dibaca tanpa mengubah berkas sumber asli. Setiap baris disematkan metadata asal berkas (`_berkas_raw`) dan *checksum* SHA-256 (`_sha256_raw`) yang diverifikasi terhadap `MANIFEST.csv`.
+
+**2. Silver — Pembersihan & Standardisasi**
+Data diseragamkan ke dalam skema tunggal (`silver.parquet` dan `silver.db`) mencakup standarisasi 38 provinsi susunan 2025, penyeragaman satuan ke persen, *encoding* kategori demografi, penyaringan 101 baris kosong WDI, serta pelabelan 29 penanda anomali menggunakan metode IQR dan Z-score.
+
+**3. Gold — Transformasi & Pembentukan Panel**
+Data Silver diintegrasikan menjadi panel provinsi bergrid penuh (`panel.parquet`, 646 sel untuk 38 provinsi lintas periode) dan tabel seri nasional terpadu (`tabel_nasional.parquet`, 76 baris dari 7 seri indikator periode 1996–2025).
+
+**4. Penyimpanan SQL**
+Basis data analitis dibangun ulang secara otomatis ke dalam mesin kueri **DuckDB** (`data/gold/capstone.duckdb`) dan **SQLite** (`data/silver/silver.db`) untuk mendukung pemeriksaan relasional dan reproduksibilitas kueri.
+
+**5. Rekonsiliasi & Validasi Otomatis**
+Seri utama BPS dibandingkan dengan pembanding ILOSTAT dan WDI melalui *full outer join* (5 pasangan indikator, 80 baris) untuk mengevaluasi selisih definisi dan cakupan usia, lalu divalidasi secara otomatis menggunakan 20 aturan skema Pandera (16 Silver dan 4 Gold).
 
 ---
 
@@ -98,6 +107,7 @@ capstone-dw-kelompok-13/
 │   ├── validasi.md           # Ringkasan hasil uji skema Pandera
 │   └── tim.md                # Laporan analisis utama tim
 ├── src/
+│   ├── common/               # Utilitas bersama & pemeriksa skema
 │   ├── ekstraksi/            # Pembacaan multiformat & pencatatan lineage SHA-256
 │   ├── silver/               # Pembersihan, normalisasi 38 provinsi, & deteksi anomali
 │   ├── gold/                 # Pembentukan panel, tabel nasional, rekonsiliasi, & muat SQL
@@ -113,52 +123,64 @@ capstone-dw-kelompok-13/
 
 | Nama | NIM | Komponen Utama | Peran Sampingan |
 |---|---|---|---|
-| **Kaleb Filbert Istel** | `124450053` | Integrasi, transformasi Gold, penyimpanan SQL, & rekonsiliasi | Koordinator |
-| **Ashila Islamisahfa Vanisha** | `124450028` | Profil data, pembersihan Silver, & deteksi anomali | Analis |
-| **Alfabiyi** | `124450006` | Ekstraksi data multiformat & *lineage* SHA-256 | Integrator |
-| **Anggun Nita** | `124450009` | Validasi skema (Pandera) dan dokumentasi laporan | Reprodukser |
+| **Kaleb Filbert Istel** | 124450053 | Integrasi, transformasi Gold, penyimpanan SQL, & rekonsiliasi | Koordinator |
+| **Ashila Islamisahfa Vanisha** | 124450028 | Profil data, pembersihan Silver, & deteksi anomali | Analis |
+| **Alfabiyi** | 124450006 | Ekstraksi data multiformat & *lineage* SHA-256 | Integrator |
+| **Anggun Nita** | 124450009 | Validasi skema (Pandera) dan dokumentasi laporan | Reprodukser |
+
+---
+
+## Dokumentasi
+
+* [Laporan Utama Tim](reports/tim.md)
+* [Laporan Rekonsiliasi Lintas Sumber](reports/rekonsiliasi.md)
+* [Laporan Validasi Skema](reports/validasi.md)
+* [Kamus Data & Metadata](docs/)
 
 ---
 
 ## Panduan Reproduksi
 
-Pastikan **Git** dan **Python 3.10+** sudah terpasang di perangkat Anda, lalu ikuti langkah berikut untuk membangun ulang seluruh *pipeline* secara lokal:
+Pastikan **Git** dan **Python 3.10+** sudah terpasang di perangkat Anda, lalu jalankan perintah berikut secara berurutan di terminal:
 
-1. **Clone repositori**
-   ```bash
-   git clone [https://github.com/KalebIstel/capstone-dw-kelompok-13.git](https://github.com/KalebIstel/capstone-dw-kelompok-13.git)
-   cd capstone-dw-kelompok-13
-   ```
+**1. Clone repositori**
 
-2. **Buat dan aktifkan *virtual environment***
-   ```bash
-   python -m venv .venv
-   ```
-   * **Windows (PowerShell):**
-     ```powershell
-     .\.venv\Scripts\Activate.ps1
-     ```
-   * **macOS / Linux:**
-     ```bash
-     source .venv/bin/activate
-     ```
+```
+git clone [https://github.com/KalebIstel/capstone-dw-kelompok-13.git](https://github.com/KalebIstel/capstone-dw-kelompok-13.git)
+cd capstone-dw-kelompok-13
+```
 
-3. **Instal dependensi**
-   ```bash
-   pip install -r requirements.txt
-   ```
+**2. Buat dan aktifkan virtual environment**
 
-4. **Jalankan *pipeline* pengolahan data**
-   ```bash
-   python pipeline.py
-   ```
+```
+python -m venv .venv
+```
 
-5. **Verifikasi keluaran**
-   Setelah eksekusi selesai, pastikan berkas analitis di `data/gold/` (`panel.parquet`, `tabel_nasional.parquet`, `rekonsiliasi.parquet`), basis data `data/gold/capstone.duckdb` serta `data/silver/silver.db`, dan laporan pada direktori `reports/` telah terbentuk dengan status validasi **LOLOS**.
+* **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
+* **macOS / Linux:** `source .venv/bin/activate`
+
+**3. Instal dependensi**
+
+```
+pip install -r requirements.txt
+```
+
+**4. Jalankan pipeline pengolahan data**
+
+```
+python pipeline.py
+```
+
+**5. Periksa skema Silver & verifikasi keluaran**
+
+```
+python -m src.common.skema data/silver/silver.parquet
+```
+
+Pastikan keluaran menunjukkan status **LOLOS** dan seluruh berkas analitis di `data/gold/` (`panel.parquet`, `tabel_nasional.parquet`, `rekonsiliasi.parquet`), basis data `data/gold/capstone.duckdb` serta `data/silver/silver.db`, dan laporan pada direktori `reports/` telah terbentuk.
 
 ---
 
 ## Lisensi
 
 Proyek ini disusun untuk keperluan akademik dan portofolio analisis data. Silakan merujuk berkas `LICENSE` pada repositori ini untuk informasi penggunaan lebih lanjut.
-````[cite: 3]
