@@ -1,9 +1,5 @@
 # Pemuda NEET dan Pekerja Anak di Indonesia (Kasus 13 — Klaster C: Gender dan Ketenagakerjaan)
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
-[![Database](https://img.shields.io/badge/SQL-DuckDB%20%7C%20SQLite-yellow?logo=duckdb&logoColor=black)](https://duckdb.org/)
-[![Validation](https://img.shields.io/badge/Data%20Validation-Pandera%20(20%20Rules)-brightgreen)](https://pandera.readthedocs.io/)
-[![Status](https://img.shields.io/badge/Pipeline%20Status-LOLOS-success)](#ringkasan-hasil-pipeline)
 
 Repositori proyek akhir **Capstone Data Wrangling** Program Studi Sains Data, Institut Teknologi Sumatera (ITERA). Proyek ini membangun *pipeline* rekayasa data (*end-to-end data engineering pipeline*) yang dapat direproduksi sepenuhnya—mulai dari ekstraksi berkas mentah multi-format, penyeragaman skema, pembentukan tabel panel analitis, penyimpanan basis data relasional, hingga rekonsiliasi lintas sumber untuk mengevaluasi indikator **SDG 8.6.1 (Pemuda NEET)** dan **SDG 8.7.1 (Pekerja Anak)** di Indonesia lintas 38 provinsi dan perbandingan global.
 
@@ -11,9 +7,9 @@ Repositori proyek akhir **Capstone Data Wrangling** Program Studi Sains Data, In
 
 ## Pertanyaan Analisis
 
-1. **Kelengkapan & Dinamika Wilayah Pemekaran (DOB):** Bagaimana kelengkapan panel data tingkat provinsi pada 38 provinsi (susunan 2025) setelah terbentuknya 4 Daerah Otonomi Baru (DOB) di Papua pada periode 2022–2025?
-2. **Anomali Statistik vs Guncangan Struktural:** Sejauh mana nilai ekstrem tingkat provinsi mencerminkan disparitas ketenagakerjaan daerah yang riil dibandingkan patahan struktural serentak (seperti guncangan pandemi COVID-19 tahun 2020)?
-3. **Konsistensi Multi-Format & Rekonsiliasi Global:** Seberapa konsisten angka resmi BPS antar-kanal distribusi (CSV statis vs WebAPI JSON), dan mengapa terdapat selisih antara angka nasional BPS dengan seri pembanding global dari ILOSTAT dan World Bank (WDI)?
+1. Bagaimana kelengkapan panel data tingkat provinsi pada 38 provinsi (susunan 2025) setelah terbentuknya 4 Daerah Otonomi Baru (DOB) di Papua pada periode 2022–2025?
+2. Sejauh mana nilai ekstrem tingkat provinsi mencerminkan disparitas ketenagakerjaan daerah yang riil dibandingkan patahan struktural serentak (seperti guncangan pandemi COVID-19 tahun 2020)?
+3. Seberapa konsisten angka resmi BPS antar-kanal distribusi (CSV statis vs WebAPI JSON), dan mengapa terdapat selisih antara angka nasional BPS dengan seri pembanding global dari ILOSTAT dan World Bank (WDI)?
 
 ---
 
@@ -113,7 +109,7 @@ capstone-dw-kelompok-13/
 
 ---
 
-## Tim Pengembang
+## Anggota Kelompok
 
 | Nama | NIM | Komponen Utama | Peran Sampingan |
 |---|---|---|---|
