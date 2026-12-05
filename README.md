@@ -123,10 +123,12 @@ capstone-dw-kelompok-13/
 
 | Nama | NIM | Komponen Utama | Peran Sampingan |
 |---|---|---|---|
-| **Kaleb Filbert Istel** | 124450053 | Integrasi, transformasi Gold, penyimpanan SQL, & rekonsiliasi | Koordinator |
-| **Ashila Islamisahfa Vanisha** | 124450028 | Profil data, pembersihan Silver, & deteksi anomali | Analis |
-| **Alfabiyi** | 124450006 | Ekstraksi data multiformat & *lineage* SHA-256 | Integrator |
-| **Anggun Nita** | 124450009 | Validasi skema (Pandera) dan dokumentasi laporan | Reprodukser |
+| **Kaleb Filbert Istel** | 124450053 | Integrasi, penyimpanan SQL, rekonsiliasi, & kolaborasi Silver/Gold | Koordinator |
+| **Ashila Islamisahfa Vanisha** | 124450028 | Profil data, pembersihan Silver, deteksi anomali, & aturan panel Gold | Analis |
+| **Alfayya Rafif Abiyyi Rosyid Ridlo** | 124450006 | Ekstraksi data multiformat, *lineage* SHA-256, & tabel nasional Gold | Integrator |
+| **Anggun Nita** | 124450009 | Validasi skema (Pandera & Gold) serta dokumentasi laporan | Reproduksi & Demo |
+
+*(Catatan: Siti Sarifah Sumamah mengambil cuti akademik sehingga komponen Transformasi & Panel dikerjakan kolaboratif oleh anggota aktif.)*
 
 ---
 
@@ -134,50 +136,30 @@ capstone-dw-kelompok-13/
 
 * [Laporan Utama Tim](reports/tim.md)
 * [Laporan Rekonsiliasi Lintas Sumber](reports/rekonsiliasi.md)
+* [Laporan Pilihan Basis Data SQL](reports/basis-data.md)
 * [Laporan Validasi Skema](reports/validasi.md)
-* [Kamus Data & Metadata](docs/)
+* [Kamus Data & Metadata](docs/data-dictionary.md)
+* [Catatan Pemakaian AI (`AI_LOG.md`)](AI_LOG.md)
+* Laporan Perorangan: [124450006](reports/individu/124450006.md) · [124450009](reports/individu/124450009.md) · [124450028](reports/individu/124450028.md) · [124450053](reports/individu/124450053.md)
 
 ---
 
 ## Panduan Reproduksi
 
-Pastikan **Git** dan **Python 3.10+** sudah terpasang di perangkat Anda, lalu jalankan perintah berikut secara berurutan di terminal:
+Pastikan **Git** dan **Python 3.10+** sudah terpasang di perangkat Anda, lalu jalankan perintah berikut dari nol di terminal:
 
-**1. Clone repositori**
-
-```
-git clone [https://github.com/KalebIstel/capstone-dw-kelompok-13.git](https://github.com/KalebIstel/capstone-dw-kelompok-13.git)
-cd capstone-dw-kelompok-13
-```
-
-**2. Buat dan aktifkan virtual environment**
-
-```
-python -m venv .venv
-```
-
-* **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
-* **macOS / Linux:** `source .venv/bin/activate`
-
-**3. Instal dependensi**
-
-```
+```bash
+git clone https://github.com/KalebIstel/capstone-dw-kelompok-13.git && cd capstone-dw-kelompok-13
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-```
-
-**4. Jalankan pipeline pengolahan data**
-
-```
+python unduh_data.py --kasus 13
 python pipeline.py
-```
-
-**5. Periksa skema Silver & verifikasi keluaran**
-
-```
 python -m src.common.skema data/silver/silver.parquet
 ```
 
-Pastikan keluaran menunjukkan status **LOLOS** dan seluruh berkas analitis di `data/gold/` (`panel.parquet`, `tabel_nasional.parquet`, `rekonsiliasi.parquet`), basis data `data/gold/capstone.duckdb` serta `data/silver/silver.db`, dan laporan pada direktori `reports/` telah terbentuk.
+*(Opsional: jalankan `.venv\Scripts\python.exe -m unittest discover -s tests -v` di Windows atau `python -m unittest discover -s tests -v` untuk memverifikasi seluruh 20 unit test, serta `python src/silver/muat_sql.py` bila ingin membangun berkas SQLite terpisah `data/silver/silver.db`.)*
+
+Pastikan keluaran menunjukkan status **LOLOS** (`1,325` baris Silver, `20/20` aturan validasi Silver + Gold) dan seluruh berkas analitis di `data/gold/` (`panel.parquet`, `tabel_nasional.parquet`, `rekonsiliasi.parquet`), basis data `data/gold/capstone.duckdb`, serta laporan pada `reports/` telah terbentuk.
 
 ---
 
