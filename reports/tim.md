@@ -18,8 +18,8 @@ Temuan utama terkait kualitas data menunjukkan bahwa data BPS memiliki konsisten
   - ILOSTAT: 3 berkas data SDMX-CSV + 5 berkas struktur DSD JSON dan metadata dataflow. Total: 84 baris observasi riil di Silver.
 - **Pembentukan Lineage:** Setiap baris pada `data/silver/silver.parquet` menyematkan dua kolom lineage wajib: `_berkas_raw` (jalur relatif berkas sumber terhadap `data/raw/`) dan `_sha256_raw` (sidik jari kriptografis heksadesimal 64 karakter dari `MANIFEST.csv`), menjamin auditabilitas penuh ke sumber primer.
 - **Alasan Pilihan Basis Data (`DuckDB` & `SQLite`) vs Dokumen JSON Mentah:**
-  - **Pilihan Engine (`DuckDB` untuk Silver + Gold terpadu; `SQLite` di Silver):** Seluruh tabel Silver (`silver`, 1.325 baris) dan Gold (`gold_panel` 646 sel, `gold_tabel_nasional` 76 baris, serta skema siap-isi `gold_rekonsiliasi`) dimuat otomatis oleh `python pipeline.py` ke basis data analitis **DuckDB** (`data/gold/capstone.duckdb`, tidak di-commit sesuai aturan berkas besar via `*.duckdb` di `.gitignore`) dengan DDL dan kunci primer komposit di `src/gold/skema.sql`. **DuckDB** dipilih dibandingkan **PostgreSQL** karena bersifat *in-process serverless* tanpa konfigurasi *daemon*/port terpisah sehingga menjamin reproduksi satu perintah tim selalu selesai jauh di bawah 15 menit, sekaligus unggul dalam pemrosesan vektorisasi kolumnar (*OLAP*) dan integrasi langsung ke Parquet dibanding **SQLite** yang berorientasi baris (*row-oriented*), sementara SQLite (`data/silver/silver.db`) tetap dipertahankan pada lapis Silver karena sifatnya yang 100% *zero-dependency* bawaan pustaka standar Python.
-  - **Perbandingan dengan Menyimpan Respons JSON Mentah sebagai Dokumen:** Pendekatan dokumen JSON mentah (*schema-on-read*) hanya cocok digunakan pada **lapis Bronze (`data/raw/`)** untuk menjaga keutuhan berkas sumber asli dari API/unduhan tanpa modifikasi. Sebaliknya, pada **lapis Silver dan Gold**, skema SQL relasional (*schema-on-write*) jauh lebih unggul karena menegakkan tipe kolom numerik/periode secara ketat, menjamin tidak ada sel ganda lewat penegakan `PRIMARY KEY` komposit dan batasan `CHECK`, menghemat ruang penyimpanan biner tanpa pengulangan nama atribut JSON per baris, serta mengeksekusi kueri agregasi lintas provinsi dan seri dalam hitungan milidetik (rincian lengkap DDL & perbandingan tersedia di [reports/basis-data.md](file:///c:/Users/LENOVO/workbench-workspace/capstone-data-wrangling/reports/basis-data.md), keputusan `K-024`).
+  - **Pilihan Engine (`DuckDB` untuk Silver + Gold terpadu; `SQLite` opsional di Silver):** Seluruh tabel Silver (`silver`, 1.325 baris) dan Gold (`gold_panel` 646 sel, `gold_tabel_nasional` 76 baris, `gold_rekonsiliasi` 80 baris) dimuat otomatis oleh `python pipeline.py` ke basis data analitis **DuckDB** (`data/gold/capstone.duckdb`, tidak di-commit sesuai aturan berkas besar via `*.duckdb` di `.gitignore`) dengan DDL dan kunci primer komposit di `src/gold/skema.sql`. **DuckDB** dipilih dibandingkan **PostgreSQL** karena bersifat *in-process serverless* tanpa konfigurasi *daemon*/port terpisah sehingga menjamin reproduksi satu perintah tim selalu selesai jauh di bawah 15 menit, sekaligus unggul dalam pemrosesan vektorisasi kolumnar (*OLAP*) dan integrasi langsung ke Parquet dibanding **SQLite** yang berorientasi baris (*row-oriented*), sementara skrip SQLite mandiri di lapis Silver (`src/silver/muat_sql.py`) tetap dipertahankan sebagai pelengkap *zero-dependency* bawaan pustaka standar Python (berkas `*.db` juga diabaikan di `.gitignore`).
+  - **Perbandingan dengan Menyimpan Respons JSON Mentah sebagai Dokumen:** Pendekatan dokumen JSON mentah (*schema-on-read*) hanya cocok digunakan pada **lapis Bronze (`data/raw/`)** untuk menjaga keutuhan berkas sumber asli dari API/unduhan tanpa modifikasi. Sebaliknya, pada **lapis Silver dan Gold**, skema SQL relasional (*schema-on-write*) jauh lebih unggul karena menegakkan tipe kolom numerik/periode secara ketat, menjamin tidak ada sel ganda lewat penegakan `PRIMARY KEY` komposit dan batasan `CHECK`, menghemat ruang penyimpanan biner tanpa pengulangan nama atribut JSON per baris, serta mengeksekusi kueri agregasi lintas provinsi dan seri dalam hitungan milidetik (rincian lengkap DDL & perbandingan tersedia di [reports/basis-data.md](basis-data.md), keputusan `K-024`).
 
 ---
 
@@ -197,13 +197,17 @@ Seluruh keluaran integrasi dan rekonsiliasi dapat direproduksi dengan satu perin
 python pipeline.py
 ```
 
-Log eksekusi terakhir yang diverifikasi (29 November 2026, commit `680ab36`):
+Log eksekusi terakhir yang diverifikasi (uji bersih `python pipeline.py` dari nol):
 ```
+ekstraksi  selesai dalam 0.2 s
+silver     selesai dalam 0.1 s
 Panel Gold tersimpan di data/gold/panel.parquet (646 sel) | tertelusur Silver: 588/588 | penanda anomali: 23 outlier_asli, 6 patahan_diduga
 Tabel nasional Gold tersimpan di data/gold/tabel_nasional.parquet (76 baris, 30 periode x 7 seri | asal_angka: 17 baris_indonesia, 59 pembanding | tertelusur Silver: 76/76)
-Tabel rekonsiliasi Gold tersimpan di data/gold/rekonsiliasi.parquet (80 baris, 5 pasangan | berpasangan: 19, tanpa pasangan: 61 | selisih_median: +0.711)
+Tabel rekonsiliasi Gold tersimpan di data/gold/rekonsiliasi.parquet & reports/tabel_rekonsiliasi.csv (80 baris, 5 pasangan | berpasangan: 19, tanpa pasangan: 61 | selisih_median: +0.711)
 Basis data SQL (DuckDB) tersimpan di data/gold/capstone.duckdb (silver=1325, gold_panel=646, gold_tabel_nasional=76, gold_rekonsiliasi=80)
+gold       selesai dalam 1.8 s
 [VALIDASI TOTAL] Lolos 20/20 aturan (Silver + Gold).
+validasi   selesai dalam 0.2 s
 ```
 
 Validasi otomatis (`src/validasi/`) memastikan:
@@ -212,19 +216,47 @@ Validasi otomatis (`src/validasi/`) memastikan:
 - **Aturan Gold 3:** Setiap sel Gold punya pasangan di Silver — **588/588** sel terisi cocok.
 - **Aturan Gold 4:** Setiap baris rekonsiliasi punya kategori — **76/76** baris memiliki `topik`, `peran_seri`, dan `asal_angka` lengkap.
 
+*(Catatan cakupan: analisis skala arsip 142 rilis WDI melalui `--arsip-wdi` belum sempat diimplementasikan pada Sprint 3 dan dicatat pada bagian keterbatasan di bawah.)*
+
 ---
 
 ## 5. Validasi dan Reproduksibilitas
-- **Skema Validasi Otomatis:** Diuji melalui pustaka Pandera (`src/validasi/validasi_silver.py`) dengan 16 aturan ketat yang mencakup validasi tipe kolom, kelengkapan 11 atribut, batasan rasio persentase ($0 \le \text{nilai} \le 100$), regex periode tahun `^\d{4}$`, konsistensi satuan tunggal, dan kecocokan hash SHA-256 terhadap `MANIFEST.csv`. Hasil validasi: **16/16 aturan LOLOS** (`reports/validasi.md`).
-- **Waktu Eksekusi Satu Perintah:** Perintah `python pipeline.py` menyelesaikan seluruh tahapan (ekstraksi 16 berkas mentah $\to$ transformasi Silver 1.325 baris $\to$ pembentukan tabel nasional Gold $\to$ validasi dasar Pandera) dalam waktu $\approx 0.6$ detik pada mesin pengembang lokal.
+
+### A. Aturan Validasi Otomatis dan Hasilnya
+- **Validasi Silver (`src/validasi/validasi_silver.py`, Pandera):** **16/16 aturan LOLOS** untuk seluruh `1.325` baris `data/silver/silver.parquet` — mencakup kelengkapan & tipe 11 kolom wajib, kesesuaian himpunan `sumber`/`seri_kode`/`rincian`/`satuan` (`persen`), rentang rasio `0 <= nilai <= 100`, regex periode 4 digit (`^\d{4}$`), validitas kode wilayah (38 provinsi + `9999`), keunikan kunci komposit 6 atribut `(sumber, seri_kode, wilayah_kode, periode, rincian, _berkas_raw)`, serta format SHA-256 64 karakter heksadesimal.
+- **Validasi Gold & Rekonsiliasi (`src/validasi/validasi_gold.py`):** **4/4 aturan LOLOS** — keunikan kunci panel pada `646` sel (`0` duplikat), konsistensi satuan tunggal (`persen`) per indikator, keterlacakan `588/588` sel panel Gold terisi terhadap Silver, dan kelengkapan kategori pada `76/76` baris `data/gold/tabel_nasional.parquet`. Total aturan otomatis di `reports/validasi.md`: **20/20 aturan LOLOS**.
+- **Pemeriksa Skema Starter (`src/common/skema.py`):** Keluaran `python -m src.common.skema data/silver/silver.parquet` menghasilkan **`LOLOS  1,325 baris, 7 seri, 39 wilayah, 8 berkas sumber`**.
+- **Suite Uji Otomatis (`tests/`):** `.venv\Scripts\python.exe -m unittest discover -s tests -v` lulus **`20/20` unit test** (`test_aturan_gold.py`, `test_tabel_nasional.py`, `test_sql_gold.py`, `test_rekonsiliasi.py`, dan `test_laporan_rekonsiliasi.py`).
+
+### B. Waktu Eksekusi `python pipeline.py` dari Nol
+Dari uji reproduksi bersih setelah menghapus artefak turunan (`silver.parquet`, `data/gold/*.parquet`, `capstone.duckdb`) dengan seluruh 16 berkas mentah terverifikasi `MANIFEST.csv`:
+- **Rincian waktu pemrosesan tahap internal (`pipeline.py`):** `ekstraksi` `0.2 s` $\to$ `silver` `0.1 s` $\to$ `gold` (`panel.parquet`, `tabel_nasional.parquet`, `rekonsiliasi.parquet`, `capstone.duckdb`) `1.8 s` $\to$ `validasi` (`20/20` aturan) `0.2 s` (**total durasi pipeline `~2.3 s`**).
+- **Waktu *wall-clock* penuh dari nol** (termasuk *cold-start* interpreter Python dan impor pustaka `pandas`, `pyarrow`, `duckdb`, `pandera` di Windows AMD64): **`15.3 s`**, jauh di bawah batas toleransi 15 menit.
+
+### C. Perintah Reproduksi (Sama dengan `README.md`)
+```bash
+git clone https://github.com/KalebIstel/capstone-dw-kelompok-13.git && cd capstone-dw-kelompok-13
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python unduh_data.py --kasus 13
+python pipeline.py
+python -m src.common.skema data/silver/silver.parquet
+```
+
+### D. Keterbatasan yang Tersisa
+1. **Tahap 7 (Arsip WDI 142 Rilis & Perbandingan `pandas` vs `DuckDB`) belum dikerjakan:** Direktori `src/skala/` dan eksekusi `python unduh_data.py --arsip-wdi` untuk melacak revisi seri pembanding WDI lintas 142 rilis serta *benchmark* skala `pandas` vs `DuckDB` belum diimplementasikan di repositori hingga akhir Sprint 3.
+2. **Penyebab Lonjakan Selisih NEET Tahun 2020 (`+2.480` pp) Masih `belum terjelaskan`:** Kolom `OBS_STATUS` dan `NOTE_INDICATOR` pada `DF_SDG_0861_SEX_RT.csv` kosong pada 2020 dan metadata `sdg8_neet.json` BPS hanya mencantumkan `"Sumber: Sakernas, BPS"`, sehingga dugaan penyesuaian wawancara telepon/pelatihan Sakernas awal pandemi belum dapat dikonfirmasi tanpa dokumen metodologi BPS eksternal.
+3. **Keterbatasan Cakupan & Irisan Pekerja Anak (`SDG 8.7.1`) dan Bobot Mikro Sakernas:** Seri WDI `SL.TLF.0714.ZS` (umur 7–14) berhenti di `2010` dan ILO `SDG_B871_SEX_AGE_RT` hanya tersedia pada `2009`, sehingga terdapat `0` tahun tumpang tindih dengan BPS `var2658` (`2020–2025`); selain itu, ketiadaan penimbang populasi mikro Sakernas membuat agregat nasional tidak boleh dihitung dari rata-rata provinsi tanpa bobot (`K-023`).
 
 ---
 
-## 6. Pembagian Kerja Tim
+## 6. Pembagian Kerja Tim (Sprint 1–3)
 
-| Anggota Tim | NIM | Komponen Utama | Tugas Sampingan | Kontribusi Utama Sprint 1 & Tanggung Jawab Laporan |
+Tim Kelompok 13 beranggotakan 4 mahasiswa aktif (1 anggota awal, **Siti Sarifah Sumamah**, mengambil cuti akademik sejak awal semester sehingga komponen *Transformasi dan Panel* dikerjakan kolaboratif).
+
+| Anggota Tim | NIM | Komponen Utama | Tugas Sampingan | Kontribusi Utama (Sprint 1–3) & Tanggung Jawab Laporan |
 |---|:---:|---|---|---|
-| **Alfayya Rafif Abiyyi Rosyid Ridlo** | 124450006 | Ekstraksi dan Lineage (Tahap 1) | Integrator Tim | Menulis Bagian 2 (*Data dan lineage*) & mengawal penggabungan 24 PR serta alur reproduksi pipeline (`reports/integrasi_sprint1.md`). |
-| **Anggun Nita** | 124450009 | Validasi dan Dokumentasi (Tahap 8) | Reproduksi & Demo | Menulis Bagian 5 (*Validasi dan reproduksibilitas*), mengembangkan 16 aturan Pandera (`reports/validasi.md`), dan memimpin rekaman Demo Sprint 1. |
-| **Ashila Islamisahfa Vanisha** | 124450028 | Profil dan Pembersihan Data (Tahap 2–3) | Analis Utama | Menulis Bagian 3 (*Masalah data dan penanganannya*), menganalisis 29 anomali, kelengkapan grid panel DOB Papua, dan materi presentasi demo. |
-| **Kaleb Filbert Istel** | 124450053 | Integrasi, Penyimpanan, & Skala (Tahap 5–7) | Koordinator Tim & Data Keeper | Menulis Bagian 1 (*Ringkasan*), Bagian 4 (*Integrasi dan rekonsiliasi*), merancang skema SQL Silver (`silver.db`), dan tabel nasional Gold (`tabel_nasional.parquet`). |
+| **Alfayya Rafif Abiyyi Rosyid Ridlo** | `124450006` | Ekstraksi dan Lineage (Tahap 1) | Integrator Tim | Modul ekstraksi multiformat Ber-Lineage (`src/ekstraksi/`), kategorisasi 29 anomali (`K-007`–`K-010`), tabel nasional Gold `76` baris (`src/gold/tabel_nasional.py`, `K-022`–`K-023`), audit integrasi PR (`reports/integrasi_sprint1.md`, `reports/integrasi_sprint2.md`), Bagian 2 `reports/tim.md`, dan [reports/individu/124450006.md](individu/124450006.md). |
+| **Anggun Nita** | `124450009` | Validasi dan Dokumentasi (Tahap 8) | Reproduksi & Demo | Metadata kelompok umur (`src/silver/metadata.py`, `K-011`), kamus data & studi jejak lineage (`docs/data-dictionary.md`), validasi otomatis `16` Silver + `4` Gold = `20/20` aturan (`src/validasi/`, `reports/validasi.md`), naskah reproduksi Demo Sprint 1 (`reports/reproduksi_demo_sprint1.md`), pembersihan repo & portofolio `README.md`, Bagian 5 `reports/tim.md`, dan [reports/individu/124450009.md](individu/124450009.md). |
+| **Ashila Islamisahfa Vanisha** | `124450028` | Profil dan Pembersihan Data (Tahap 2–3) + Aturan Panel Gold (Tahap 4) | Analis Utama | Profiling kelengkapan grid 38 provinsi & 4 DOB Papua (`K-006`–`K-010`), evaluasi 29 kandidat anomali & patahan metode ILO, aturan deterministik satu nilai per sel Gold & panel `646` sel (`src/gold/aturan_gold.py`, `K-017`–`K-021`), perluasan Bagian 4 `reports/tim.md`, dan [reports/individu/124450028.md](individu/124450028.md). |
+| **Kaleb Filbert Istel** | `124450053` | Integrasi, Penyimpanan SQL, & Rekonsiliasi (Tahap 5–6) + Kolaborasi Silver/Gold | Koordinator Tim & Penjaga Data | Standarisasi Silver `1.325` baris (`src/silver/transformasi.py`, `K-001`–`K-005`), DDL & pemuat SQLite (`src/silver/muat_sql.py`) dan DuckDB 4 tabel berkunci primer (`src/gold/skema.sql`, `src/gold/muat_sql.py`, `reports/basis-data.md`, `K-024`), tabel rekonsiliasi `5` pasangan `80` baris (`src/gold/rekonsiliasi.py`, `reports/rekonsiliasi.md`, `K-025`), koordinasi Sprint Goal & Demo Sprint 2, sinkronisasi `tests/test_laporan_rekonsiliasi.py`, finalisasi `reports/tim.md` (Bagian 1, 5, 6), dan [reports/individu/124450053.md](individu/124450053.md). |
